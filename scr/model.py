@@ -348,3 +348,108 @@ class TemporalAttention(nn.Module):
         return recording_embedding
 
 
+
+
+# final model 
+
+class BearingFaultModel(nn.Module):
+
+    def __init__(
+        self,
+        num_classes,
+        num_tokens=64,
+        embed_dim=128
+    ):
+        super().__init__()
+
+        # Independent high-frequency encoders
+        self.vibration_cnn = BearingCNN(
+            num_tokens=num_tokens
+        )
+
+        self.current_1_cnn = BearingCNN(
+            num_tokens=num_tokens
+        )
+
+        self.current_2_cnn = BearingCNN(
+            num_tokens=num_tokens
+        )
+
+        # Operating condition encoder
+        self.operating_mlp = OperatingConditionMLP(
+            pooled_size=16,
+            num_classes=num_classes
+        )
+
+        # Multimodal fusion
+        self.fusion = MultimodalFusion(
+            embed_dim=embed_dim,
+            num_heads=4,
+            num_latents=8
+        )
+
+        # Temporal attention
+        self.temporal = TemporalAttention(
+            num_classes=num_classes,
+            embed_dim=embed_dim
+        )
+
+    def encode_high_channel(self, signal, cnn):
+
+        B, W, L = signal.shape
+
+        # Combine batch and temporal windows
+        signal = signal.reshape(B * W, 1, L)
+
+        # CNN encoding
+        embedding = cnn(signal)
+
+        # Restore temporal dimension
+        embedding = embedding.reshape(
+            B, W, embedding.size(1), embedding.size(2)
+        )
+
+        return embedding
+
+    def forward(
+        self,
+        vibration,
+        current_1,
+        current_2,
+        medium_signals,
+        temperature,
+        return_logits=False
+    ):
+
+        # High-frequency embeddings
+        vibration = self.encode_high_channel(
+            vibration, self.vibration_cnn
+        )
+
+        current_1 = self.encode_high_channel(
+            current_1, self.current_1_cnn
+        )
+
+        current_2 = self.encode_high_channel(
+            current_2, self.current_2_cnn
+        )
+
+        # Operating embeddings
+        operating = self.operating_mlp(
+            medium_signals,
+            temperature
+        )
+
+        # Fuse sensor modalities
+        fused = self.fusion(
+            vibration,
+            current_1,
+            current_2,
+            operating
+        )
+
+        # Recording-level temporal attention
+        return self.temporal(
+            fused,
+            return_logits=return_logits
+        )
