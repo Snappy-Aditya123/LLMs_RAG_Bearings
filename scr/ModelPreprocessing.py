@@ -77,16 +77,25 @@ def pad_high_channels(
 
     return processed, mask
 
-def normalize_signals(signal: np.array, type):
+# ModelPreprocessing.py
+
+def normalize_signals(signal: np.ndarray, type="Z_score"):
+    signal = np.asarray(signal, dtype=np.float32)
     eps = 1e-8
+
     if type == "min_max":
-        normalixed_signal = signal - min(signal) / (max(signal) - min(signal))
+        minimum = signal.min()
+        maximum = signal.max()
+        return (signal - minimum) / max(maximum - minimum, eps)
 
-    if type == "Z_score":
-        normalixed_signal = (signal - signal.mean()) / signal.std()
-    return normalixed_signal
+    elif type == "Z_score":
+        return (signal - signal.mean()) / max(signal.std(), eps)
+
+    else:
+        raise ValueError(f"Unknown normalization type: {type}")
 
 
+# can be use on other type
 def divide_dataset(
     metadata: pd.DataFrame,
     signal_df: pd.DataFrame,

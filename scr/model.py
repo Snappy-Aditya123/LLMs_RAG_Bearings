@@ -124,6 +124,145 @@ class OperatingConditionMLP(nn.Module):
         return embedding
 
 
+
+class MultimodalFusion(nn.Module):
+    def __init__(
+        self,
+        embed_dim=128,
+        num_heads=4,
+        num_latents=8,
+        dropout=0.1
+    ):
+        super().__init__()
+
+        # Learnable fusion queries
+        self.latent_queries = nn.Parameter(
+            torch.randn(1, num_latents, embed_dim) * 0.02
+        )
+
+        # Modality identification embeddings
+        self.modality_embeddings = nn.Parameter(
+            torch.randn(4, embed_dim) * 0.02
+        )
+
+        # Input normalization
+        self.input_norm = nn.LayerNorm(embed_dim)
+        self.query_norm = nn.LayerNorm(embed_dim)
+
+        # Latent queries attend to all sensor tokens
+        self.cross_attention = nn.MultiheadAttention(
+            embed_dim=embed_dim,
+            num_heads=num_heads,
+            dropout=dropout,
+            batch_first=True
+        )
+
+        self.cross_norm = nn.LayerNorm(embed_dim)
+
+        # Interaction between fusion tokens
+        self.self_attention = nn.MultiheadAttention(
+            embed_dim=embed_dim,
+            num_heads=num_heads,
+            dropout=dropout,
+            batch_first=True
+        )
+
+        self.self_norm = nn.LayerNorm(embed_dim)
+
+        # Feedforward network
+        self.ffn = nn.Sequential(
+            nn.Linear(embed_dim, embed_dim * 4),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(embed_dim * 4, embed_dim)
+        )
+
+        self.ffn_norm = nn.LayerNorm(embed_dim)
+        self.output_norm = nn.LayerNorm(embed_dim)
+
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(
+        self,
+        vibration,
+        current_1,
+        current_2,
+        operating
+    ):
+        # vibration: (B, W, 64, 128)
+        # current_1: (B, W, 64, 128)
+        # current_2: (B, W, 64, 128)
+        # operating: (B, W, 16, 128)
+
+        B, W, _, D = vibration.shape
+
+        # Add modality identification
+        vibration = vibration + self.modality_embeddings[0]
+        current_1 = current_1 + self.modality_embeddings[1]
+        current_2 = current_2 + self.modality_embeddings[2]
+        operating = operating + self.modality_embeddings[3]
+
+        # Concatenate all modality tokens
+        tokens = torch.cat(
+            [vibration, current_1, current_2, operating],
+            dim=2
+        )
+        # (B, W, 208, 128)
+
+        # Process every temporal window independently
+        tokens = tokens.reshape(B * W, -1, D)
+        # (B*W, 208, 128)
+
+        tokens = self.input_norm(tokens)
+
+        # Expand learnable latent queries
+        queries = self.latent_queries.expand(B * W, -1, -1)
+        # (B*W, 8, 128)
+
+        # Cross-attention
+        attended, _ = self.cross_attention(
+            query=self.query_norm(queries),
+            key=tokens,
+            value=tokens,
+            need_weights=False
+        )
+        # (B*W, 8, 128)
+
+        # Residual connection + normalization
+        x = self.cross_norm(
+            queries + self.dropout(attended)
+        )
+
+        # Self-attention between latent fusion tokens
+        attended, _ = self.self_attention(
+            query=x,
+            key=x,
+            value=x,
+            need_weights=False
+        )
+
+        x = self.self_norm(
+            x + self.dropout(attended)
+        )
+
+        # Feedforward network
+        x = self.ffn_norm(
+            x + self.dropout(self.ffn(x))
+        )
+        # (B*W, 8, 128)
+
+        # Aggregate fusion tokens
+        x = x.mean(dim=1)
+        # (B*W, 128)
+
+        x = self.output_norm(x)
+
+        # Restore temporal dimension
+        x = x.reshape(B, W, D)
+        # (B, W, 128)
+
+        return x
+
 class TemporalAttention(nn.Module):
     def __init__(
         self,
@@ -207,3 +346,5 @@ class TemporalAttention(nn.Module):
             return recording_embedding, logits
 
         return recording_embedding
+
+
