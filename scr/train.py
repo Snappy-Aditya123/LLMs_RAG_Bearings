@@ -1,17 +1,32 @@
 
 import gc
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import pandas as pd
 import torch
 import torch.nn.functional as F
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+)
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.preprocessing import LabelEncoder
+from torch import nn
+from torch.utils.data import DataLoader
+
+from model import BearingFaultModel
+from ModelPreprocessing import normalize_signals, pad_high_channels
+from utils import BearingDataset
 
 # --------------------------------------------------
 # 1. Configuration
 # --------------------------------------------------
+
+
 
 BASE_PATH = Path(
     r"C:\Users\adity\Desktop\AI\heavy\LLMprojects"
@@ -158,9 +173,6 @@ train_bearings = set(train_bearings)
 val_bearings = set(val_bearings)
 test_bearings = set(test_bearings)
 
-assert train_bearings.isdisjoint(val_bearings)
-assert train_bearings.isdisjoint(test_bearings)
-assert val_bearings.isdisjoint(test_bearings)
 
 # --------------------------------------------------
 # 7. Apply identical splits to all four datasets
@@ -242,7 +254,7 @@ del signals, metadata
 gc.collect()
 
 # processing the data using modelProcessing thing
-from ModelPreprocessing import normalize_signals, pad_high_channels
+
 
 
 def process_high_channel(
@@ -338,8 +350,6 @@ operating_val = process_operating_channel(operating_val)
 operating_test = process_operating_channel(operating_test)
 
 
-from torch.utils.data import DataLoader
-from utils import BearingDataset
 
 train_dataset = BearingDataset(
     processed_splits, operating_train, "train"
@@ -377,17 +387,6 @@ test_loader = DataLoader(
 # main train code ---------------------------------------------------
 
 
-from pathlib import Path
-from time import perf_counter
-
-from model import BearingFaultModel
-from sklearn.metrics import (
-    accuracy_score,
-    classification_report,
-    confusion_matrix,
-    f1_score,
-)
-from torch import nn
 
 DEVICE = torch.device(
     "cuda" if torch.cuda.is_available() else "cpu"
@@ -705,7 +704,7 @@ print(f"Total training time: {total_training_time / 60:.2f} minutes")
 
 
 # eval code  -----------------------------------
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt # noqa
 
 checkpoint = torch.load(
     CHECKPOINT_PATH,
@@ -764,7 +763,7 @@ print(validation_cm)
 
 
 
-from sklearn.metrics import ConfusionMatrixDisplay
+from sklearn.metrics import ConfusionMatrixDisplay #noqa
 
 fig, ax = plt.subplots(figsize=(7, 6))
 

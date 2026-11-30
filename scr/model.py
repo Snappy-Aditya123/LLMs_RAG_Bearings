@@ -315,7 +315,7 @@ class TemporalAttention(nn.Module):
     def forward(self, embeddings, return_logits=False):
         # embeddings: (B, W, 128)
 
-        B, W, D = embeddings.shape
+        B, W, D = embeddings.shape # noqa
 
         if W + 1 > self.pos_embedding.size(1):
             raise ValueError("Number of windows exceeds max_windows")
